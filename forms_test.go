@@ -146,3 +146,33 @@ func TestAnEmptyTokenNeverMatches(t *testing.T) {
 		t.Error("a wrong token matched")
 	}
 }
+
+func TestCSVHasAColumnPerFieldNameInFirstSeenOrderAndQuotesEveryCell(t *testing.T) {
+	if got := ListCSV(""); got != "\"received_at\",\"kind\"\r\n" {
+		t.Errorf("empty: got %q", got)
+	}
+	stored := `{"received_at":"T1","kind":"form","fields":{"email":"a@b.co","msg":"say \"hi\",\nthen go","tag":"x","tag":"y"}}
+
+not a stored line
+{"received_at":"T2","kind":"json","fields":{"plan":"pro","email":"c@d.co","n":-5,"meta":{"k":[1,null]}}}
+{"received_at":"T3","kind":"form","fields":{"name":"é","msg":""}}
+{"received_at":"T4","kind":"form","fields":"not an object"}
+{"kind":"form","fields":{"skipped":"no time"}}
+`
+	want := "\"received_at\",\"kind\",\"email\",\"msg\",\"tag\",\"plan\",\"n\",\"meta\",\"name\"\r\n" +
+		"\"T1\",\"form\",\"a@b.co\",\"say \"\"hi\"\",\nthen go\",\"x\ny\",\"\",\"\",\"\",\"\"\r\n" +
+		"\"T2\",\"json\",\"c@d.co\",\"\",\"\",\"pro\",\"-5\",\"{\"\"k\"\":[1,null]}\",\"\"\r\n" +
+		"\"T3\",\"form\",\"\",\"\",\"\",\"\",\"\",\"\",\"é\"\r\n"
+	if got := ListCSV(stored); got != want {
+		t.Errorf("got:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestCSVKeepsSubmittedTextFromRunningAsASpreadsheetFormula(t *testing.T) {
+	stored := `{"received_at":"T1","kind":"form","fields":{"=k":"=HYPERLINK(\"x\")","a":"+1","b":"-x","c":"@SUM(1)","d":"\tq","e":"\rq","f":"a=b"}}`
+	want := "\"received_at\",\"kind\",\"'=k\",\"a\",\"b\",\"c\",\"d\",\"e\",\"f\"\r\n" +
+		"\"T1\",\"form\",\"'=HYPERLINK(\"\"x\"\")\",\"'+1\",\"'-x\",\"'@SUM(1)\",\"'\tq\",\"'\rq\",\"a=b\"\r\n"
+	if got := ListCSV(stored); got != want {
+		t.Errorf("got:\n%q\nwant:\n%q", got, want)
+	}
+}

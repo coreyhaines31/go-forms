@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"mime"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -111,6 +112,102 @@ func ListJSON(text string) string {
 	}
 	out.WriteString("]")
 	return out.String()
+}
+
+// ListCSV writes the stored lines of text as CSV (RFC 4180, CRLF line ends, every cell
+// quoted). The columns are received_at, kind, then each field name in the order it first
+// appears. A string value is written as is and any other value as its JSON text; a repeated
+// form field's values share one cell, one per line. A field name or string value that starts
+// with '=', '+', '-', '@', tab or carriage return gets a leading "'", so a spreadsheet shows it
+// instead of running it as a formula. Blank lines and lines that are not a stored submission
+// are skipped.
+func ListCSV(text string) string {
+	var columns []string
+	var rows [][]string
+	for _, line := range strings.Split(text, "\n") {
+		members, err := objectMembers([]byte(strings.TrimSpace(line)))
+		if err != nil {
+			continue
+		}
+		at, okAt := first(members, "received_at")
+		kind, okKind := first(members, "kind")
+		fields, okFields := first(members, "fields")
+		if !okAt || !okKind || !okFields {
+			continue
+		}
+		fieldMembers, err := objectMembers(fields.value)
+		if err != nil {
+			continue
+		}
+		atText, _ := at.str()
+		kindText, _ := kind.str()
+		row := []string{atText, kindText}
+		for _, f := range fieldMembers {
+			key := csvText(f.key)
+			col := slices.Index(columns, key)
+			if col < 0 {
+				col = len(columns)
+				columns = append(columns, key)
+			}
+			for len(row) < col+3 {
+				row = append(row, "")
+			}
+			value := string(f.value)
+			if s, ok := f.str(); ok {
+				value = csvText(s)
+			}
+			if row[col+2] != "" {
+				row[col+2] += "\n"
+			}
+			row[col+2] += value
+		}
+		rows = append(rows, row)
+	}
+	var out strings.Builder
+	out.WriteString(`"received_at","kind"`)
+	for _, name := range columns {
+		out.WriteString(",")
+		writeCSVCell(&out, name)
+	}
+	out.WriteString("\r\n")
+	for _, row := range rows {
+		for i := 0; i < len(columns)+2; i++ {
+			if i > 0 {
+				out.WriteString(",")
+			}
+			cell := ""
+			if i < len(row) {
+				cell = row[i]
+			}
+			writeCSVCell(&out, cell)
+		}
+		out.WriteString("\r\n")
+	}
+	return out.String()
+}
+
+// first is the first member named key.
+func first(members []member, key string) (member, bool) {
+	for _, m := range members {
+		if m.key == key {
+			return m, true
+		}
+	}
+	return member{}, false
+}
+
+func writeCSVCell(out *strings.Builder, cell string) {
+	out.WriteString(`"`)
+	out.WriteString(strings.ReplaceAll(cell, `"`, `""`))
+	out.WriteString(`"`)
+}
+
+// csvText is submitted text with a leading "'" when a spreadsheet would read it as a formula.
+func csvText(text string) string {
+	if text != "" && strings.IndexByte("=+-@\t\r", text[0]) >= 0 {
+		return "'" + text
+	}
+	return text
 }
 
 // TokenMatches reports whether given is the configured token, compared in constant time. An

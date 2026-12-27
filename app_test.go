@@ -338,3 +338,46 @@ func TestConcurrentSubmissionsAreEachStoredOnTheirOwnLine(t *testing.T) {
 		}
 	}
 }
+
+func TestTheOwnerExportsStoredSubmissionsAsJSONAndCSVDownloads(t *testing.T) {
+	e := start(t, testSettings())
+	wantStatus(t, e.postForm("email=ada%40example.com&name=Ada+L"), 201)
+	wantStatus(t, e.postJSON(`{"email":"bob@example.com","n":3}`), 201)
+
+	json := e.get("/submissions.json", "owner-token")
+	wantStatus(t, json, 200)
+	wantHeader(t, json, "Content-Type", "application/json")
+	wantHeader(t, json, "Content-Disposition", `attachment; filename="submissions.json"`)
+	if listed := e.get("/submissions", "owner-token"); json.body != listed.body {
+		t.Fatalf("export %s differs from listing %s", json.body, listed.body)
+	}
+
+	csv := e.get("/submissions.csv", "owner-token")
+	wantStatus(t, csv, 200)
+	wantHeader(t, csv, "Content-Type", "text/csv; charset=utf-8")
+	wantHeader(t, csv, "Content-Disposition", `attachment; filename="submissions.csv"`)
+	wantHeader(t, csv, "X-Content-Type-Options", "nosniff")
+	want := "\"received_at\",\"kind\",\"email\",\"name\",\"n\"\r\n" +
+		"\"1970-01-01T00:00:00Z\",\"form\",\"ada@example.com\",\"Ada L\",\"\"\r\n" +
+		"\"1970-01-01T00:00:00Z\",\"json\",\"bob@example.com\",\"\",\"3\"\r\n"
+	if csv.body != want {
+		t.Fatalf("got %q", csv.body)
+	}
+}
+
+func TestExportsNeedTheListingTokenAndAreOffWithoutOne(t *testing.T) {
+	e := start(t, testSettings())
+	wantStatus(t, e.postForm("a=1"), 201)
+	for _, path := range []string{"/submissions.json", "/submissions.csv"} {
+		missing := e.get(path, "")
+		wantStatus(t, missing, 401)
+		if strings.Contains(missing.body, "received_at") {
+			t.Fatalf("%s leaked submissions without a token: %s", path, missing.body)
+		}
+		wantHeader(t, missing, "Content-Disposition", "")
+		wantStatus(t, e.get(path, "owner-tokem"), 401)
+	}
+	off := start(t, Settings{})
+	wantStatus(t, off.get("/submissions.json", ""), 403)
+	wantStatus(t, off.get("/submissions.csv", "anything"), 403)
+}

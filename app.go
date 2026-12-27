@@ -30,12 +30,15 @@ func New(settings Settings) *Server {
 
 // routes maps each path to whether it takes POST (else GET and HEAD).
 var routes = map[string]bool{
-	"/submit":      true,
-	"/submissions": false,
-	"/":            false,
+	"/submit":           true,
+	"/submissions":      false,
+	"/submissions.json": false,
+	"/submissions.csv":  false,
+	"/":                 false,
 }
 
-// ServeHTTP routes POST /submit, GET /submissions and GET /. Every response carries
+// ServeHTTP routes POST /submit, GET /submissions, GET /submissions.json, GET /submissions.csv
+// and GET /. Every response carries
 // X-Content-Type-Options: nosniff.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -58,7 +61,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/submit":
 		s.submit(w, r)
 	case "/submissions":
-		s.list(w, r)
+		s.list(w, r, "")
+	case "/submissions.json":
+		s.list(w, r, "json")
+	case "/submissions.csv":
+		s.list(w, r, "csv")
 	default:
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		io.WriteString(w, "go-forms ok\n")
@@ -109,8 +116,9 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, out.Bytes())
 }
 
-// list answers the stored submissions to the owner as a JSON array.
-func (s *Server) list(w http.ResponseWriter, r *http.Request) {
+// list answers the stored submissions to the owner: a JSON array when export is empty, else a
+// download of them as "json" or "csv".
+func (s *Server) list(w http.ResponseWriter, r *http.Request, export string) {
 	if s.settings.Token == "" {
 		writeError(w, http.StatusForbidden, "listing is off; set FORMS_TOKEN to turn it on")
 		return
@@ -123,6 +131,15 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request) {
 	text, err := s.readAll()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read submissions")
+		return
+	}
+	if export != "" {
+		w.Header().Set("Content-Disposition", `attachment; filename="submissions.`+export+`"`)
+	}
+	if export == "csv" {
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		io.WriteString(w, ListCSV(text))
 		return
 	}
 	writeJSON(w, http.StatusOK, []byte(ListJSON(text)))
