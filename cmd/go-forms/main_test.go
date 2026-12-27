@@ -108,7 +108,7 @@ func TestRunServesOnTheConfiguredAddressUntilCanceled(t *testing.T) {
 	if code := <-done; code != 0 {
 		t.Fatalf("got exit %d, want 0", code)
 	}
-	if got := stderr.String(); !strings.HasPrefix(got, "go-forms: listening on "+base+" (data: "+env["FORMS_DATA"]+", listing: on") {
+	if got := stderr.String(); got != "go-forms: listening on "+base+" (data: "+env["FORMS_DATA"]+", listing: on, email: off)\n" {
 		t.Fatalf("got stderr %q", got)
 	}
 }
@@ -146,8 +146,8 @@ func TestTheBinaryServesAndStopsOnSIGTERM(t *testing.T) {
 		t.Fatalf("reading the startup line: %v", err)
 	}
 	base := "http://127.0.0.1:" + strconv.Itoa(port)
-	if want := "go-forms: listening on " + base + " (data: " + data + ", listing: on"; !strings.HasPrefix(first, want) {
-		t.Fatalf("got startup line %q, want it to start with %q", first, want)
+	if want := "go-forms: listening on " + base + " (data: " + data + ", listing: on, email: off)\n"; first != want {
+		t.Fatalf("got startup line %q, want %q", first, want)
 	}
 	go io.Copy(io.Discard, lines)
 

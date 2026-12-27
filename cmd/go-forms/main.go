@@ -46,8 +46,8 @@ func run(ctx context.Context, lookup func(string) (string, bool), stderr io.Writ
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	fmt.Fprintf(stderr, "go-forms: listening on http://%s (data: %s, listing: %s)\n",
-		ln.Addr(), settings.DataPath, onOff(settings.Token != ""))
+	fmt.Fprintf(stderr, "go-forms: listening on http://%s (data: %s, listing: %s, email: %s)\n",
+		ln.Addr(), settings.DataPath, onOff(settings.Token != ""), onOff(forms.NoticeOn(settings)))
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 	select {

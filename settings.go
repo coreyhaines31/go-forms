@@ -19,6 +19,14 @@ type Settings struct {
 	DataPath string
 	// MaxBody is the largest request body accepted, in bytes; a larger one gets 413.
 	MaxBody int64
+	// PostShibaKey is the PostShiba API key that sends the email notice. Empty, or no
+	// NotifyTo, turns it off.
+	PostShibaKey string
+	// NotifyTo is who gets the email notice: one address, or several separated by commas.
+	NotifyTo string
+	// NotifyFrom is the notice's sender, on a domain verified in PostShiba. Empty lets
+	// PostShiba pick hello@ your domain.
+	NotifyFrom string
 }
 
 // DefaultSettings are the settings with nothing configured: listing off, no redirect,
@@ -85,6 +93,25 @@ func SettingsFrom(lookup func(name string) (string, bool)) (Settings, Listen, er
 			return bad("FORMS_MAX_BODY", "must be a positive number of bytes")
 		}
 		settings.MaxBody = int64(n)
+	}
+	if v, ok := lookup("FORMS_POSTSHIBA_KEY"); ok {
+		settings.PostShibaKey = strings.TrimSpace(v)
+	}
+	if v, ok := lookup("FORMS_NOTIFY_TO"); ok {
+		settings.NotifyTo = strings.TrimSpace(v)
+	}
+	if v, ok := lookup("FORMS_NOTIFY_FROM"); ok {
+		settings.NotifyFrom = strings.TrimSpace(v)
+	}
+	if (settings.PostShibaKey == "") != (settings.NotifyTo == "") {
+		missing := "FORMS_POSTSHIBA_KEY"
+		if settings.NotifyTo == "" {
+			missing = "FORMS_NOTIFY_TO"
+		}
+		return bad(missing, "must be set too, to send the email notice")
+	}
+	if settings.NotifyFrom != "" && settings.NotifyTo == "" {
+		return bad("FORMS_NOTIFY_TO", "must be set too, to send the email notice")
 	}
 	if v, ok := lookup("FORMS_PORT"); ok {
 		n, err := strconv.ParseUint(v, 10, 16)

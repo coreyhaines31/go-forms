@@ -24,6 +24,9 @@ func TestSettingsDefaultToLoopbackPort8080And64KiBAndNoListing(t *testing.T) {
 	if settings != DefaultSettings() {
 		t.Errorf("got %+v, want the defaults", settings)
 	}
+	if NoticeOn(settings) {
+		t.Error("the notice is on by default")
+	}
 	if settings.Token != "" || settings.MaxBody != 65536 || settings.DataPath != "submissions.jsonl" {
 		t.Errorf("got %+v", settings)
 	}
@@ -60,12 +63,40 @@ func TestUnsafeOrMalformedSettingsAreRefused(t *testing.T) {
 		{"FORMS_PORT", "0"}, {"FORMS_PORT", "65536"}, {"FORMS_PORT", "-1"}, {"FORMS_PORT", "80a"},
 		{"FORMS_MAX_BODY", "lots"}, {"FORMS_MAX_BODY", "0"}, {"FORMS_MAX_BODY", "-5"}, {"FORMS_MAX_BODY", "99999999999999999999"},
 		{"FORMS_HOST", "10.0.0.1"}, {"FORMS_HOST", "::"}, {"FORMS_DATA", ""},
+		{"FORMS_POSTSHIBA_KEY", "k"}, {"FORMS_NOTIFY_FROM", "forms@x.co"},
 	}
 	for _, b := range bad {
 		_, _, err := SettingsFrom(envOf(b[0], b[1]))
 		var setting *BadSetting
-		if !errors.As(err, &setting) || setting.Name != b[0] {
-			t.Errorf("%s=%q: got %v, want a BadSetting for %s", b[0], b[1], err, b[0])
+		want := b[0]
+		if b[0] == "FORMS_POSTSHIBA_KEY" || b[0] == "FORMS_NOTIFY_FROM" {
+			want = "FORMS_NOTIFY_TO"
 		}
+		if !errors.As(err, &setting) || setting.Name != want {
+			t.Errorf("%s=%q: got %v, want a BadSetting for %s", b[0], b[1], err, want)
+		}
+	}
+	_, _, err := SettingsFrom(envOf("FORMS_NOTIFY_TO", "a@x.co"))
+	if err == nil || err.Error() != "FORMS_POSTSHIBA_KEY must be set too, to send the email notice" {
+		t.Errorf("FORMS_NOTIFY_TO alone: got %v", err)
+	}
+}
+
+func TestTheEmailNoticeIsReadFromFORMSPOSTSHIBAKEYAndFORMSNOTIFYVariables(t *testing.T) {
+	settings, _, err := SettingsFrom(envOf(
+		"FORMS_POSTSHIBA_KEY", " ps-key\n", "FORMS_NOTIFY_TO", "a@x.co, b@x.co", "FORMS_NOTIFY_FROM", "forms@x.co",
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.PostShibaKey != "ps-key" || settings.NotifyTo != "a@x.co, b@x.co" || settings.NotifyFrom != "forms@x.co" {
+		t.Errorf("got %+v", settings)
+	}
+	if !NoticeOn(settings) {
+		t.Error("the notice is off")
+	}
+	off, _, err := SettingsFrom(envOf("FORMS_POSTSHIBA_KEY", "", "FORMS_NOTIFY_TO", " "))
+	if err != nil || NoticeOn(off) {
+		t.Errorf("blank settings: got %+v, %v", off, err)
 	}
 }

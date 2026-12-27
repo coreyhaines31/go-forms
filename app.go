@@ -19,13 +19,26 @@ type Server struct {
 	settings Settings
 	// Now is the clock that stamps each submission.
 	Now func() time.Time
+	// Client sends the email notice.
+	Client *http.Client
+	// NotifyURL is where the email notice is posted: PostShiba's emails endpoint.
+	NotifyURL string
+	// Log is where a failed email notice is reported.
+	Log io.Writer
 
 	mu sync.Mutex // serializes access to the data file
 }
 
-// New returns a Server for settings with the wall clock.
+// New returns a Server for settings with the wall clock, logging to stderr and sending any
+// email notice to PostShiba.
 func New(settings Settings) *Server {
-	return &Server{settings: settings, Now: time.Now}
+	return &Server{
+		settings:  settings,
+		Now:       time.Now,
+		Client:    noticeClient(),
+		NotifyURL: PostShibaEmailsURL,
+		Log:       os.Stderr,
+	}
 }
 
 // routes maps each path to whether it takes POST (else GET and HEAD).
@@ -103,6 +116,7 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "could not store the submission")
 			return
 		}
+		s.sendNotice(at, sub.Kind, sub.Fields)
 	}
 	if sub.Kind == Form && s.settings.RedirectURL != "" {
 		w.Header().Set("Location", s.settings.RedirectURL)
